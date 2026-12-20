@@ -389,36 +389,45 @@ function getArticleSummary(article: CosmicArticle): string {
   return `${trimmed.replace(/[\s.,;:!?—–-]+$/, "")}…`
 }
 
+function parseDate(value: string | null | undefined): Date | null {
+  if (!value?.trim()) return null
+  const parsed = new Date(value)
+  return Number.isNaN(parsed.getTime()) ? null : parsed
+}
+
+// Editors sometimes enter a publish_date without a year (e.g. "12/19"), which
+// JavaScript silently parses as 2001 and sorts to the bottom. Only trust
+// publish_date when it contains a 4-digit year and parses; otherwise fall back
+// to Cosmic's own published_at / created_at timestamps.
+function getArticleDate(article: CosmicArticle): Date | null {
+  const publishDate = getArticleMetadata(article).publish_date
+  if (publishDate && /\b\d{4}\b/.test(publishDate)) {
+    const parsed = parseDate(publishDate)
+    if (parsed) return parsed
+  }
+
+  const timestamp = parseDate(article.published_at) ?? parseDate(article.created_at)
+  return timestamp ? toNewYorkCalendarDate(timestamp) : null
+}
+
+// Cosmic timestamps are UTC, so an article created on the evening of Dec 19
+// in Providence is stamped Dec 20. Snap to the New York calendar day (at UTC
+// midnight, matching how dates are displayed) so the shown date is the local one.
+function toNewYorkCalendarDate(timestamp: Date): Date {
+  const ymd = timestamp.toLocaleDateString("en-CA", { timeZone: "America/New_York" })
+  return new Date(`${ymd}T00:00:00Z`)
+}
+
 function getArticlePublishedYear(article: CosmicArticle): string {
-  const metadata = getArticleMetadata(article)
-  const rawDate = metadata.publish_date || article.published_at || article.created_at
-
-  if (!rawDate) {
-    return "Draft"
-  }
-
-  const parsed = new Date(rawDate)
-  if (Number.isNaN(parsed.getTime())) {
-    return rawDate.slice(0, 4)
-  }
-
-  return String(parsed.getUTCFullYear())
+  const date = getArticleDate(article)
+  return date ? String(date.getUTCFullYear()) : "Draft"
 }
 
 export function getArticlePublishedDateDisplay(article: CosmicArticle): string | null {
-  const metadata = getArticleMetadata(article)
-  const rawDate = metadata.publish_date || article.published_at || article.created_at
+  const date = getArticleDate(article)
+  if (!date) return null
 
-  if (!rawDate) {
-    return null
-  }
-
-  const parsed = new Date(rawDate)
-  if (Number.isNaN(parsed.getTime())) {
-    return null
-  }
-
-  return parsed.toLocaleDateString("en-US", {
+  return date.toLocaleDateString("en-US", {
     year: "numeric",
     month: "long",
     day: "numeric",
@@ -427,15 +436,7 @@ export function getArticlePublishedDateDisplay(article: CosmicArticle): string |
 }
 
 function getArticlePublishedSortValue(article: CosmicArticle): number {
-  const metadata = getArticleMetadata(article)
-  const rawDate = metadata.publish_date || article.published_at || article.created_at
-
-  if (!rawDate) {
-    return 0
-  }
-
-  const parsed = new Date(rawDate)
-  return Number.isNaN(parsed.getTime()) ? 0 : parsed.getTime()
+  return getArticleDate(article)?.getTime() ?? 0
 }
 
 function getArticleRatingLabel(article: CosmicArticle): string | null {
